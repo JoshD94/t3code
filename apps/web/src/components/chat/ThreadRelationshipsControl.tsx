@@ -140,6 +140,7 @@ function resolveThreadLineageWindow<Row>(
 function ThreadLineageRowList(props: {
   readonly hiddenCount: number;
   readonly onShowMore: () => void;
+  readonly fill?: boolean | undefined;
   readonly children: ReactNode;
 }) {
   const gt = useGT();
@@ -158,7 +159,13 @@ function ThreadLineageRowList(props: {
         tabIndex={-1}
         aria-label={gt`Related threads`}
         aria-keyshortcuts="Space Shift+Space"
-        className="m-0 max-h-[13.5rem] list-none overflow-y-auto p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70 has-data-workflow-expanded:max-h-[min(28rem,55dvh)]"
+        data-thread-details-fill-list={props.fill || undefined}
+        className={cn(
+          "m-0 list-none overflow-y-auto p-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+          props.fill
+            ? "max-h-[max(13.5rem,var(--thread-details-fill-height,0px))] has-data-workflow-expanded:max-h-[max(min(28rem,55dvh),var(--thread-details-fill-height,0px))]"
+            : "max-h-[13.5rem] has-data-workflow-expanded:max-h-[min(28rem,55dvh)]",
+        )}
       >
         {props.children}
       </ul>
@@ -195,13 +202,17 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
   readonly label: string | null;
   readonly rows: ReadonlyArray<Row>;
   readonly expanded: boolean;
+  readonly fill?: boolean | undefined;
   readonly onExpandedChange?: ((expanded: boolean) => void) | undefined;
   readonly children: (rows: ReadonlyArray<Row>) => ReactNode;
 }) {
   const [uncontrolledExpanded, setUncontrolledExpanded] = useState(props.expanded);
   const expanded = props.onExpandedChange ? props.expanded : uncontrolledExpanded;
   const [visibleCount, setVisibleCount] = useState(THREAD_LINEAGE_INITIAL_COUNT);
-  const { visibleRows, hiddenCount } = resolveThreadLineageWindow(props.rows, visibleCount);
+  const { visibleRows, hiddenCount } = resolveThreadLineageWindow(
+    props.rows,
+    props.fill ? props.rows.length : visibleCount,
+  );
   const failedCount = props.rows.filter((row) => {
     const status = lineageRowStatus(row);
     return status === "failed" || status === "error";
@@ -247,6 +258,7 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
       {expanded ? (
         <ThreadLineageRowList
           hiddenCount={hiddenCount}
+          fill={props.fill}
           onShowMore={() => setVisibleCount((count) => count + THREAD_LINEAGE_PAGE_COUNT)}
         >
           {props.children(visibleRows)}
@@ -826,9 +838,10 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     label: string | null;
     rows: ReadonlyArray<LineageRow>;
     expanded: boolean;
+    fill?: boolean;
   }> = [
     { id: "related", label: null, rows: related, expanded: true },
-    { id: "active", label: null, rows: [...active, ...remoteActive], expanded: true },
+    { id: "active", label: null, rows: [...active, ...remoteActive], expanded: true, fill: true },
     {
       id: "previous",
       label: gt`Previous agents`,

@@ -3,6 +3,7 @@ import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
   useLayoutEffect,
   useState,
+  type CSSProperties,
   type MouseEventHandler,
   type ReactNode,
   type RefObject,
@@ -112,7 +113,10 @@ export function ThreadDetailsCard({
     if (!element || density === "essential") return;
     const measure = () => {
       const frame = element.closest<HTMLElement>("[data-thread-details-card]");
+      const fillList = element.querySelector<HTMLElement>("[data-thread-details-fill-list]");
+      element.style.removeProperty("--thread-details-fill-height");
       const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
+      const fillListHeight = fillList?.offsetHeight ?? 0;
       // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
       // Counting them toward density would hide the section and workspace controls when the user asks to see more.
       const lists = element.querySelectorAll<HTMLElement>(
@@ -124,6 +128,12 @@ export function ThreadDetailsCard({
           Array.from(lists).reduce((sum, list) => sum + list.offsetHeight, 0) -
           (density === "compact" ? compactRetainedWorkspaceHeight(element) : 0),
       );
+      if (fillList) {
+        element.style.setProperty(
+          "--thread-details-fill-height",
+          `calc(var(--thread-details-card-max-height) - ${next - fillListHeight}px)`,
+        );
+      }
       setMeasurements((current) => {
         const heights = current.key === measurementKey ? current.heights : { full: 0, compact: 0 };
         return current.key === measurementKey && heights[density] === fittingHeight
@@ -154,11 +164,15 @@ export function ThreadDetailsCard({
   const card = (
     <div
       className={cn(
-        "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
+        "dropdown-glass isolate contain-paint grid max-h-(--thread-details-card-max-height) grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
         mode === "popover" &&
-          "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
+          "[--thread-details-card-max-height:min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
       )}
-      style={placement ? { maxHeight: height } : undefined}
+      style={
+        placement
+          ? ({ "--thread-details-card-max-height": `${height}px` } as CSSProperties)
+          : undefined
+      }
       onContextMenu={onContextMenu}
       data-thread-details-card
     >
