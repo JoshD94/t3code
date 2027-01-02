@@ -118,6 +118,10 @@ import { isMacPlatform } from "../../lib/utils";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
 import { makeThreadProjectionFixture } from "../../test-fixtures";
 import { ToastProvider } from "../ui/toast";
+import { PopoverCreateHandle } from "../ui/popover";
+import { ChatCanvasContext } from "./ChatCanvasContext";
+import { resolveChatCanvasLayout } from "./chatCanvasLayout";
+import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 
 const environmentId = EnvironmentId.make("environment");
@@ -440,4 +444,109 @@ it("formats subagent tooltip previews as plain text and hides completion placeho
   await screen.getByRole("button", { name: /Placeholder child/ }).hover();
   const placeholderTooltip = await waitForTooltip("Placeholder child");
   expect(placeholderTooltip).not.toContain("Child task ended with status completed");
+});
+
+it("fills the card with running agents, then scrolls them above a docked Previous agents row", async () => {
+  await page.viewport(1200, 900);
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const agent = (id: string, status: string) => ({
+    id: NodeId.make(id),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make(id),
+    nativeTaskRef: null,
+    prompt: id,
+    title: id,
+    model: null,
+    status,
+    result: null,
+    startedAt: null,
+    completedAt: null,
+    updatedAt: projection.thread.updatedAt,
+  });
+  const showAgents = (running: number) => {
+    state.projection = {
+      ...projection,
+      subagents: [
+        ...Array.from({ length: running }, (_, index) => agent(`Worker ${index + 1}`, "running")),
+        agent("Finished", "completed"),
+      ],
+    };
+  };
+  const threadRef = scopeThreadRef(environmentId, projection.thread.id);
+  const container = { width: 1200, height: 900 };
+  const placement = { x: 908, y: 12, right: 12, width: 280, height: 876 } as const;
+  const measureDetailsCard = vi.fn();
+  const card = (key: string) => (
+    <div style={{ position: "relative", ...container }}>
+      <ChatCanvasContext
+        value={{
+          container,
+          lane: { padding: 48, minChatWidth: 640 },
+          layout: resolveChatCanvasLayout({ container, preview: null }),
+          previewKey: null,
+          measureDetailsCard,
+          detailsCardTopInset: 0,
+          preferredDetailsCard: placement,
+          detailsCardPlacement: placement,
+        }}
+      >
+        <ThreadDetailsCard
+          key={key}
+          threadRef={threadRef}
+          anchor={{ current: null }}
+          handle={PopoverCreateHandle()}
+          contentKey="lineage"
+        >
+          {() => (
+            <>
+              <ThreadRelationshipsPanel
+                environmentId={environmentId}
+                threadId={projection.thread.id}
+                showLineage
+                showSideChats
+              />
+              <div data-testid="after" style={{ height: 40 }} />
+            </>
+          )}
+        </ThreadDetailsCard>
+      </ChatCanvasContext>
+    </div>
+  );
+  useRightPanelStore.getState().setThreadPanelOpen(threadRef, "inline", true);
+
+  showAgents(22);
+  await using screen = await render(card("fits"));
+  const list = () => screen.getByRole("list", { name: "Related threads" }).element();
+  const cardRect = () =>
+    screen.container.querySelector("[data-thread-details-card]")!.getBoundingClientRect();
+  await expect.element(screen.getByText("Lineage · 22 running")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Show .* more/ }).all()).toHaveLength(0);
+  expect(list().children).toHaveLength(22);
+  expect(list().scrollHeight).toBe(list().clientHeight);
+  expect(cardRect().height).toBeLessThan(placement.height);
+  expect(measureDetailsCard.mock.lastCall![0].fullContentHeight).toBeLessThan(400);
+
+  showAgents(60);
+  await screen.rerender(card("overflows"));
+  await expect.element(screen.getByText("Lineage · 60 running")).toBeVisible();
+  expect(list().children).toHaveLength(60);
+  expect(list().scrollHeight).toBeGreaterThan(list().clientHeight);
+  expect(Math.abs(cardRect().height - placement.height)).toBeLessThanOrEqual(1);
+  const viewport = screen.container.querySelector("[data-slot='scroll-area-viewport']")!;
+  expect(viewport.scrollHeight).toBe(viewport.clientHeight);
+  const previous = screen.getByRole("button", { name: /Previous agents/ }).element();
+  expect(previous.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    list().getBoundingClientRect().bottom,
+  );
+  expect(screen.getByTestId("after").element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    cardRect().bottom,
+  );
 });
